@@ -1,0 +1,57 @@
+# Python & virtual environments
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# Local generated artifacts & macOS binaries (rebuild via source_code/build_app_bundle.py)
+.texbin_shims/
+*.app/
+*.icns
+.texa_state.json
+.local_overleaf_state.json
+
+# macOS metadata
+.DS_Store
+._*
+__MACOSX/
+
+# LaTeX build outputs
+*.aux
+*.bbl
+*.blg
+*.bcf
+*.fdb_latexmk
+*.fls
+*.lof
+*.log
+*.lot
+*.nav
+*.out
+*.run.xml
+*.snm
+*.synctex
+*.synctex.gz
+*.toc
+*.vrb
+*.xdv
+
+# Secrets, credentials & local env files (safety net for future commits)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
+credentials*.json
+secrets.*
+
+# Editor / IDE caches
+.vscode/
+.idea/
+*.swp
+*~
