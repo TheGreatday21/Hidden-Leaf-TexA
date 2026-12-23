@@ -5,7 +5,7 @@ A fast, **100% offline** macOS desktop LaTeX IDE powered by **MacTeX 2025**, **P
 ![macOS](https://img.shields.io/badge/macOS-12%2B-1E2530?style=flat-square)
 ![Python](https://img.shields.io/badge/Python-3.12%2B-3776AB?style=flat-square)
 ![UI](https://img.shields.io/badge/UI-PySide6%20%2B%20QPdfView-118031?style=flat-square)
-![License](https://img.shields.io/badge/License-Apache%202.0-blue?style=flat-square)
+
 
 | Light Mode | Dark Mode (Find & SyncTeX) |
 | :---: | :---: |
@@ -24,22 +24,6 @@ A fast, **100% offline** macOS desktop LaTeX IDE powered by **MacTeX 2025**, **P
 
 ---
 
-## How It Works
-
-```mermaid
-flowchart LR
-    Tree["Left Pane<br/>Project File Tree"] -->|Open .tex / .bib / .sty| Editor["Center Pane<br/>Tabbed Editor + Autocomplete"]
-    Tree -->|Preview image / PDF| Viewer["Right Pane<br/>Retina QPdfView"]
-    Editor -->|"⌘S / Auto-Compile (1.5s)"| Engine["latexmk -synctex=1<br/>(MacTeX 2025)"]
-    Engine -->|PDF output| Viewer
-    Engine -->|Issues & .log / .blg| Log["Collapsible<br/>Issues / Log Drawer"]
-    Log -->|Click error row| Editor
-    Editor -.->|"⌘⇧J Forward SyncTeX"| Viewer
-    Viewer -.->|"⌘Click Inverse SyncTeX"| Editor
-```
-
----
-
 ## Prerequisites
 
 - **macOS 12+** (Apple Silicon or Intel)
@@ -50,6 +34,11 @@ Verify MacTeX is available:
 
 ```bash
 /Library/TeX/texbin/latexmk -v
+```
+if not available, install using `homebrew`:
+
+```bash
+brew install --cask mactex
 ```
 
 ---
@@ -71,7 +60,7 @@ source_code/.venv/bin/python source_code/main.py
 
 ### Optional: Build One-Click `TexA.app`
 
-Generate a native macOS app bundle (displayed as **TẽxA** in Finder/Dock, launches with no Terminal window):
+Generate a native macOS app bundle (displayed as **TẽxA** in Finder/Dock, launches with no Terminal window) -  Do this in the working directory:
 
 ```bash
 source_code/.venv/bin/python source_code/build_app_bundle.py
@@ -121,19 +110,22 @@ Hidden-Leaf-TexA/
 | `⌘N` / `⌘O` / `⌘⇧I` | New file / Open folder / Import `.zip` |
 
 ---
+## How It Works
 
-## Running Tests
-
-```bash
-QT_QPA_PLATFORM=offscreen source_code/.venv/bin/python -B -m unittest -v source_code/tests/test_integration.py
+```mermaid
+flowchart LR
+    Tree["Left Pane<br/>Project File Tree"] -->|Open .tex / .bib / .sty| Editor["Center Pane<br/>Tabbed Editor + Autocomplete"]
+    Tree -->|Preview image / PDF| Viewer["Right Pane<br/>Retina QPdfView"]
+    Editor -->|"⌘S / Auto-Compile (1.5s)"| Engine["latexmk -synctex=1<br/>(MacTeX 2025)"]
+    Engine -->|PDF output| Viewer
+    Engine -->|Issues & .log / .blg| Log["Collapsible<br/>Issues / Log Drawer"]
+    Log -->|Click error row| Editor
+    Editor -.->|"⌘⇧J Forward SyncTeX"| Viewer
+    Viewer -.->|"⌘Click Inverse SyncTeX"| Editor
 ```
-
-*(Omit `QT_QPA_PLATFORM=offscreen` when running interactively on macOS Desktop.)*
 
 ---
 
-## License & Disclaimer
-
-Licensed under the [Apache License 2.0](LICENSE).
+## Disclaimer
 
 TẽxA is an independent open-source desktop editor compatible with Overleaf `.zip` project exports. It is not affiliated with or endorsed by Overleaf or Digital Science.
