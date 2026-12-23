@@ -62,9 +62,11 @@ _RE_COMMENT = re.compile(r"(?<!\\)(?:\\\\)*(%[^\n]*)")
 _RE_STRUCTURAL = re.compile(r"\\(?:begin|end|documentclass|usepackage|input|include)\b")
 _RE_COMMAND = re.compile(r"\\[a-zA-Z@]+\*?")
 _RE_BRACE = re.compile(r"[{}[\]]")
-_RE_INLINE_MATH = re.compile(r"(?<!\\)\$[^$\n]+(?<!\\)\$|\\\([^\n]*?\\\)")
-_RE_DISPLAY_OPEN = re.compile(r"\$\$|\\\[")
-_RE_DISPLAY_CLOSE = re.compile(r"\$\$|\\\]")
+_RE_INLINE_MATH = re.compile(
+    r"(?<!\\)(?:\\\\)*(\$(?!\$)[^$\n]+(?<!\\)(?:\\\\)*\$|\\\([^\n]*?(?<!\\)(?:\\\\)*\\\))"
+)
+_RE_DISPLAY_OPEN = re.compile(r"(?<!\\)(?:\\\\)*(\$\$|\\\[)")
+_RE_DISPLAY_CLOSE = re.compile(r"(?<!\\)(?:\\\\)*(\$\$|\\\])")
 
 
 class _LatexSyntaxHighlighter(QSyntaxHighlighter):
@@ -124,7 +126,7 @@ class _LatexSyntaxHighlighter(QSyntaxHighlighter):
         if prev_state == 1:
             close_m = _RE_DISPLAY_CLOSE.search(code_part)
             if close_m:
-                self.setFormat(0, close_m.end(), self._formats["math"])
+                self.setFormat(0, close_m.end(1), self._formats["math"])
             else:
                 self.setFormat(0, len(code_part), self._formats["math"])
                 self.setCurrentBlockState(1)
@@ -138,17 +140,17 @@ class _LatexSyntaxHighlighter(QSyntaxHighlighter):
                 open_m = _RE_DISPLAY_OPEN.search(code_part, idx)
                 if not open_m:
                     break
-                close_m = _RE_DISPLAY_CLOSE.search(code_part, open_m.end())
+                close_m = _RE_DISPLAY_CLOSE.search(code_part, open_m.end(1))
                 if close_m:
-                    self.setFormat(open_m.start(), close_m.end() - open_m.start(), self._formats["math"])
-                    idx = close_m.end()
+                    self.setFormat(open_m.start(1), close_m.end(1) - open_m.start(1), self._formats["math"])
+                    idx = close_m.end(1)
                 else:
-                    self.setFormat(open_m.start(), len(code_part) - open_m.start(), self._formats["math"])
+                    self.setFormat(open_m.start(1), len(code_part) - open_m.start(1), self._formats["math"])
                     self.setCurrentBlockState(1)
                     break
 
         for m in _RE_INLINE_MATH.finditer(code_part):
-            self.setFormat(m.start(), m.end() - m.start(), self._formats["math"])
+            self.setFormat(m.start(1), m.end(1) - m.start(1), self._formats["math"])
         for m in _RE_BRACE.finditer(code_part):
             self.setFormat(m.start(), m.end() - m.start(), self._formats["brace"])
         for m in _RE_COMMAND.finditer(code_part):

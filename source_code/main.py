@@ -58,6 +58,7 @@ from compiler import (
 )
 from editor import TabbedEditorPane
 from file_tree import FileTreePane
+from outline import FileOutlinePane
 from pdf_viewer import PDFViewerPane
 from synctex import synctex_forward, synctex_inverse
 from theme import get_palette, make_icon, repolish, set_theme_mode
@@ -87,6 +88,7 @@ class TexAApp(QMainWindow):
     LEFT_INIT_W = 230
     CENTER_INIT_W = 580
     RIGHT_INIT_W = 590
+    DEFAULT_OUTLINE_HEIGHT = 136
     SINGLE_ROW_BREAKPOINT = 1220
 
     def __init__(
@@ -125,6 +127,12 @@ class TexAApp(QMainWindow):
         self._auto_compile_timer = QTimer(self)
         self._auto_compile_timer.setSingleShot(True)
         self._auto_compile_timer.timeout.connect(self._trigger_auto_compile)
+
+        self._outline_timer = QTimer(self)
+        self._outline_timer.setSingleShot(True)
+        self._outline_timer.setInterval(250)
+        self._outline_timer.timeout.connect(self._refresh_file_outline)
+        self._saved_outline_height = self.DEFAULT_OUTLINE_HEIGHT
 
         self._spinner_timer = QTimer(self)
         self._spinner_timer.setInterval(95)
@@ -327,12 +335,27 @@ class TexAApp(QMainWindow):
         self.splitter = QSplitter(Qt.Orientation.Horizontal, central)
         self.splitter.setChildrenCollapsible(False)
 
+        self.left_splitter = QSplitter(Qt.Orientation.Vertical, self.splitter)
+        self.left_splitter.setObjectName("leftSplitter")
+        self.left_splitter.setChildrenCollapsible(False)
+        self.left_splitter.setMinimumWidth(180)
+
         self.file_tree = FileTreePane(
-            self.splitter,
+            self.left_splitter,
             on_open_text_file=self._handle_tree_open_text,
             on_preview_asset=self._handle_tree_preview_asset,
             on_tree_mutated=self._handle_tree_mutated,
         )
+        self.file_outline = FileOutlinePane(
+            self.left_splitter,
+            on_jump_to_line=self._handle_outline_jump,
+        )
+        self.file_outline.collapsedChanged.connect(self._handle_outline_collapsed_changed)
+        self.left_splitter.addWidget(self.file_tree)
+        self.left_splitter.addWidget(self.file_outline)
+        self.left_splitter.setStretchFactor(0, 1)
+        self.left_splitter.setStretchFactor(1, 0)
+
         self.editor = TabbedEditorPane(
             self.splitter,
             on_content_modified=self._handle_editor_modified,
@@ -347,7 +370,7 @@ class TexAApp(QMainWindow):
         )
         self.status_badge_btn.clicked.connect(lambda: self.pdf_viewer.toggle_log_drawer())
 
-        self.splitter.addWidget(self.file_tree)
+        self.splitter.addWidget(self.left_splitter)
         self.splitter.addWidget(self.editor)
         self.splitter.addWidget(self.pdf_viewer)
         self.splitter.setStretchFactor(0, 0)
@@ -384,6 +407,17 @@ class TexAApp(QMainWindow):
         if not self._sashes_initialized and self.width() > 600:
             self._sashes_initialized = True
             self.splitter.setSizes([self.LEFT_INIT_W, self.CENTER_INIT_W, self.RIGHT_INIT_W])
+            self._apply_initial_left_split()
+            QTimer.singleShot(0, self._apply_initial_left_split)
+
+    def _apply_initial_left_split(self) -> None:
+        if self._closing or self.file_outline.is_collapsed:
+            return
+        total_h = self.left_splitter.height()
+        if total_h <= 0:
+            total_h = max(360, self.height() - 44)
+        outline_h = min(self._saved_outline_height, max(80, total_h // 4))
+        self.left_splitter.setSizes([max(160, total_h - outline_h), outline_h])
 
     def _build_menubar(self) -> None:
         mb = self.menuBar()
@@ -415,6 +449,7 @@ class TexAApp(QMainWindow):
         self._add_action(view_menu, "Toggle Dark / Light Mode", "Ctrl+Shift+D", self.toggle_theme)
         self._add_action(view_menu, "Open PDF in Preview", "Ctrl+Shift+P", self.pdf_viewer.open_in_external_viewer)
         self._add_action(view_menu, "Toggle Build Log Drawer", "Ctrl+L", lambda: self.pdf_viewer.toggle_log_drawer())
+        self._add_action(view_menu, "Toggle File Outline", "Ctrl+Shift+O", self.file_outline.toggle_collapsed)
         view_menu.addSeparator()
         self._add_action(view_menu, "Increase Editor Font Size", "Ctrl+=", lambda: self.editor.adjust_font_size(1))
         self._add_action(view_menu, "Decrease Editor Font Size", "Ctrl+-", lambda: self.editor.adjust_font_size(-1))
@@ -655,6 +690,7 @@ class TexAApp(QMainWindow):
         self._write_state()
 
     def _handle_editor_modified(self, _filepath: str) -> None:
+        self._outline_timer.start()
         if self.auto_compile_check.isChecked():
             self._auto_compile_timer.start(self.AUTO_COMPILE_DELAY_MS)
 
@@ -689,6 +725,7 @@ class TexAApp(QMainWindow):
         self._write_state()
 
     def _handle_editor_active_changed(self, abs_path: Optional[str]) -> None:
+        self._refresh_file_outline()
         if not abs_path or self._syncing_selection:
             return
         self._syncing_selection = True
@@ -696,6 +733,32 @@ class TexAApp(QMainWindow):
             self.file_tree.select_file(abs_path)
         finally:
             self._syncing_selection = False
+
+    def _refresh_file_outline(self) -> None:
+        ed = self.editor.get_active_editor()
+        if ed is None:
+            self.file_outline.clear()
+            return
+        self.file_outline.set_source(
+            ed.toPlainText(),
+            is_latex=self.editor._is_latex_file(ed.filepath),
+        )
+
+    def _handle_outline_jump(self, line: int) -> None:
+        active = self.editor.get_active_file()
+        if active:
+            self.editor.jump_to_line(active, line, mark_error=False)
+
+    def _handle_outline_collapsed_changed(self, collapsed: bool) -> None:
+        total_h = max(200, self.left_splitter.height())
+        if collapsed:
+            cur_h = self.left_splitter.sizes()[1]
+            if cur_h > FileOutlinePane.HEADER_HEIGHT + 12:
+                self._saved_outline_height = cur_h
+            self.left_splitter.setSizes([max(1, total_h - FileOutlinePane.HEADER_HEIGHT), FileOutlinePane.HEADER_HEIGHT])
+        else:
+            outline_h = min(max(96, self._saved_outline_height), max(96, total_h - 140))
+            self.left_splitter.setSizes([max(1, total_h - outline_h), outline_h])
 
     def _handle_jump_to_source(self, filepath: str, line: int) -> None:
         resolved = filepath
@@ -771,6 +834,7 @@ class TexAApp(QMainWindow):
         )
 
         self.file_tree.apply_theme(normalized)
+        self.file_outline.apply_theme(normalized)
         self.editor.apply_theme(normalized)
         self.pdf_viewer.apply_theme(normalized)
         if persist:
@@ -794,6 +858,7 @@ class TexAApp(QMainWindow):
                 self.editor.save_all()
         self._closing = True
         self._auto_compile_timer.stop()
+        self._outline_timer.stop()
         self._spinner_timer.stop()
         self.compiler.cancel_current()
         self.editor.autocomplete.destroy()

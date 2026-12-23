@@ -414,10 +414,16 @@ class PDFViewerPane(QWidget):
         self._asset_path: Optional[str] = None
         self._viewing_asset = False
         self._fit_width_mode = True
+        self._last_fit_width = 0
         self._pending_snapshot: Optional[_ScrollSnapshot] = None
         self._errors: list[LatexError] = []
         self._log_has_errors = False
         self._drawer_open = False
+
+        self._refit_timer = QTimer(self)
+        self._refit_timer.setSingleShot(True)
+        self._refit_timer.setInterval(50)
+        self._refit_timer.timeout.connect(self._apply_fit_width)
 
         self.document = QPdfDocument(self)
         self.document.statusChanged.connect(self._on_doc_status_changed)
@@ -559,7 +565,7 @@ class PDFViewerPane(QWidget):
         self.pdf_view.setDocument(self.document)
         self.pdf_view.setSearchModel(self.search_model)
         self.pdf_view.verticalScrollBar().valueChanged.connect(self._update_page_indicator)
-        self.pdf_view.viewport().installEventFilter(self)
+        self.pdf_view.installEventFilter(self)
         self._stack.addWidget(self.pdf_view)
 
         self._asset_view = _AssetPreviewWidget(self._stack)
@@ -681,23 +687,20 @@ class PDFViewerPane(QWidget):
         self._stack.setCurrentWidget(self.pdf_view)
 
     def _on_doc_status_changed(self, status: QPdfDocument.Status) -> None:
-        if status == QPdfDocument.Status.Ready:
-            if self._fit_width_mode:
-                self._apply_fit_width()
-                QTimer.singleShot(0, self._maybe_refit_width)
-            self._update_page_indicator()
-            if self._pending_snapshot is not None:
-                snap = self._pending_snapshot
-                self._pending_snapshot = None
-                QTimer.singleShot(0, lambda s=snap: self._restore_scroll(s))
-            self.pdf_view.viewport().update()
-        elif status == QPdfDocument.Status.Error:
+        if status == QPdfDocument.Status.Error:
             self.page_label.setText("0 / 0")
             self._stack.setCurrentWidget(self._empty_page)
-
-    def _maybe_refit_width(self) -> None:
-        if self._fit_width_mode and self.document.pageCount() > 0:
-            self._apply_fit_width()
+            return
+        if status != QPdfDocument.Status.Ready:
+            return
+        if self._fit_width_mode:
+            self._apply_fit_width(force=True)
+        self._update_page_indicator()
+        if self._pending_snapshot is not None:
+            snap = self._pending_snapshot
+            self._pending_snapshot = None
+            QTimer.singleShot(0, lambda s=snap: self._restore_scroll(s))
+        self.pdf_view.viewport().update()
 
     def preview_asset(self, asset_path: str) -> None:
         norm = os.path.abspath(asset_path)
@@ -729,34 +732,35 @@ class PDFViewerPane(QWidget):
         else:
             self._stack.setCurrentWidget(self._empty_page)
 
-    def _apply_fit_width(self) -> None:
-        if self.document.pageCount() <= 0:
+    def _apply_fit_width(self, *, force: bool = False) -> None:
+        if not self._fit_width_mode or self.document.pageCount() <= 0:
+            return
+        outer_w = self.pdf_view.width()
+        if not force and outer_w == self._last_fit_width:
             return
         max_pt_w = max(self.document.pagePointSize(i).width() for i in range(self.document.pageCount()))
         if max_pt_w <= 0:
             return
+        self._last_fit_width = outer_w
         margins = self.pdf_view.documentMargins()
-        avail_w = max(120, self.pdf_view.viewport().width() - margins.left() - margins.right() - 28)
+        sb_reserve = max(15, self.pdf_view.verticalScrollBar().sizeHint().width())
+        avail_w = max(120, outer_w - margins.left() - margins.right() - sb_reserve - 16)
         dpi_scale = self.pdf_view.logicalDpiX() / 72.0
         target_zoom = max(MIN_ZOOM, min(MAX_ZOOM, avail_w / (max_pt_w * dpi_scale)))
-        self.pdf_view.setZoomMode(QPdfView.ZoomMode.Custom)
-        self.pdf_view.setZoomFactor(target_zoom)
-        self.zoom_label.setText(f"{int(round(target_zoom * 100))}%")
+        if abs(target_zoom - self.pdf_view.zoomFactor()) >= 0.01:
+            self.pdf_view.setZoomFactor(target_zoom)
+        self.zoom_label.setText(f"{int(round(self.pdf_view.zoomFactor() * 100))}%")
 
     def eventFilter(self, obj, event) -> bool:
         if (
-            obj is self.pdf_view.viewport()
+            obj is self.pdf_view
             and event.type() == QEvent.Type.Resize
             and self._fit_width_mode
             and self.document.pageCount() > 0
+            and self.pdf_view.width() != self._last_fit_width
         ):
-            QTimer.singleShot(0, self._maybe_refit_width)
+            self._refit_timer.start()
         return super().eventFilter(obj, event)
-
-    def resizeEvent(self, event) -> None:
-        super().resizeEvent(event)
-        if self._fit_width_mode and self.document.pageCount() > 0:
-            self._apply_fit_width()
 
     def zoom_in(self) -> None:
         self._set_zoom(self.pdf_view.zoomFactor() * ZOOM_STEP)
@@ -772,11 +776,11 @@ class PDFViewerPane(QWidget):
     def _set_zoom(self, zoom: float) -> None:
         clamped = max(MIN_ZOOM, min(MAX_ZOOM, zoom))
         self._fit_width_mode = False
+        self._refit_timer.stop()
         self.fit_width_btn.setChecked(False)
         if self._viewing_asset and self._stack.currentWidget() is self._asset_view:
             self._asset_view.set_zoom(clamped)
         else:
-            self.pdf_view.setZoomMode(QPdfView.ZoomMode.Custom)
             self.pdf_view.setZoomFactor(clamped)
         self.zoom_label.setText(f"{int(round(clamped * 100))}%")
         self._update_page_indicator()
@@ -788,7 +792,7 @@ class PDFViewerPane(QWidget):
             self._asset_view.set_zoom(1.0)
             self.zoom_label.setText("Fit")
         else:
-            self._apply_fit_width()
+            self._apply_fit_width(force=True)
 
     def page_count(self) -> int:
         return self.document.pageCount()

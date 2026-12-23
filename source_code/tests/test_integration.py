@@ -527,6 +527,116 @@ class TestPySide6PanesThemeAutocompleteAndTemplates(unittest.TestCase):
         editor.close()
         editor.deleteLater()
 
+    def test_line_break_optional_spacing_does_not_trigger_math_highlight(self) -> None:
+        from editor import TabbedEditorPane
+        from theme import get_syntax_colors, set_theme_mode
+
+        set_theme_mode("light", self.app)
+        sample = self.tmp_path / "spacing_test.tex"
+        sample.write_text(
+            "\\begin{titlepage}\n"
+            "  \\Large\\textbf{Heading} \\\\[1.2cm]\n"
+            "  \\large\\textbf{Next line} \\\\[0.5cm]\n"
+            "  \\[\n"
+            "    E = mc^2\n"
+            "  \\]\n"
+            "  \\end{titlepage}\n",
+            encoding="utf-8",
+        )
+        editor = TabbedEditorPane(get_project_dir=lambda: str(self.tmp_path))
+        editor.open_file(str(sample))
+        pump_qt(self.app, 50)
+        ed = editor.get_active_editor()
+        assert ed is not None
+
+        doc = ed.document()
+        self.assertEqual(doc.findBlockByLineNumber(1).userState(), 0)
+        self.assertEqual(doc.findBlockByLineNumber(2).userState(), 0)
+        self.assertEqual(doc.findBlockByLineNumber(3).userState(), 1)
+        self.assertEqual(doc.findBlockByLineNumber(5).userState(), 0)
+
+        math_hex = get_syntax_colors("light")["math"].lower()
+        for rng in doc.findBlockByLineNumber(2).layout().formats():
+            self.assertNotEqual(rng.format.foreground().color().name().lower(), math_hex)
+
+        editor.close()
+        editor.deleteLater()
+
+    def test_file_outline_parses_headings_jumps_to_line_and_collapses(self) -> None:
+        import main
+        from outline import parse_latex_outline
+
+        sample_tex = (
+            "% \\section{Commented Out}\n"
+            "\\chapter*{Declaration}\n"
+            "\\chapter*{Ethical Generative AI Usage Declaration}\n"
+            "\\begin{abstract}\n"
+            "Summary text.\n"
+            "\\end{abstract}\n"
+            "\\chapter{Introduction}\n"
+            "\\section[Short]{Background and \\textbf{Scope}}\n"
+            "\\subsection{Problem Statement}\n"
+            "Not a heading: \\\\section{Escaped}\n"
+        )
+        entries = parse_latex_outline(sample_tex)
+        self.assertEqual(
+            [(e.title, e.level, e.line) for e in entries],
+            [
+                ("Declaration", 1, 2),
+                ("Ethical Generative AI Usage Declaration", 1, 3),
+                ("Abstract", 1, 4),
+                ("Introduction", 1, 7),
+                ("Background and Scope", 2, 8),
+                ("Problem Statement", 3, 9),
+            ],
+        )
+
+        report_tex = self.proj / "report_outline.tex"
+        report_tex.write_text(sample_tex, encoding="utf-8")
+
+        win = main.TexAApp(
+            project_dir=str(self.proj),
+            auto_compile_on_start=False,
+            persist_state=False,
+        )
+        win.resize(1400, 860)
+        win.show()
+        pump_qt(self.app, 100)
+        self.assertLessEqual(win.file_outline.height(), 160)
+
+        win.editor.open_file(str(report_tex))
+        pump_qt(self.app, 80)
+        self.assertEqual(len(win.file_outline.entries), 6)
+
+        # Clicking "Problem Statement" jumps active editor cursor to line 9.
+        intro_item = win.file_outline.model.item(3)
+        bg_item = intro_item.child(0)
+        prob_item = bg_item.child(0)
+        self.assertEqual(prob_item.text(), "Problem Statement")
+        win.file_outline._activate_index(prob_item.index())
+        pump_qt(self.app, 50)
+        ed = win.editor.get_active_editor()
+        assert ed is not None
+        self.assertEqual(ed.textCursor().blockNumber() + 1, 9)
+
+        # Live editing refreshes the outline after the debounce timer.
+        ed.appendPlainText("\\section{Conclusion}\n")
+        pump_qt(self.app, 350)
+        self.assertTrue(any(e.title == "Conclusion" for e in win.file_outline.entries))
+
+        # Collapsing shrinks outline to header bar; expanding restores body.
+        win.file_outline.toggle_collapsed()
+        pump_qt(self.app, 50)
+        self.assertTrue(win.file_outline.is_collapsed)
+        self.assertEqual(win.file_outline.maximumHeight(), win.file_outline.HEADER_HEIGHT)
+        win.file_outline.toggle_collapsed()
+        pump_qt(self.app, 50)
+        self.assertFalse(win.file_outline.is_collapsed)
+
+        win._closing = True
+        win.close()
+        win.deleteLater()
+
     def test_pdf_viewer_scroll_preservation_asset_alpha_and_app_theme_toggle_width(self) -> None:
         import main
         from pdf_viewer import _image_has_transparency
@@ -585,6 +695,21 @@ class TestPySide6PanesThemeAutocompleteAndTemplates(unittest.TestCase):
         pump_qt(self.app, 80)
         win.pdf_viewer.show_compiled_pdf()
         pump_qt(self.app, 120)
+
+        with mock.patch.object(
+            win.pdf_viewer.pdf_view,
+            "setZoomFactor",
+            wraps=win.pdf_viewer.pdf_view.setZoomFactor,
+        ) as set_zoom:
+            win.pdf_viewer.fit_to_width()
+            pump_qt(self.app, 100)
+            initial_calls = set_zoom.call_count
+            win.pdf_viewer.pdf_view.viewport().resize(
+                max(120, win.pdf_viewer.pdf_view.viewport().width() - 15),
+                win.pdf_viewer.pdf_view.viewport().height(),
+            )
+            pump_qt(self.app, 120)
+            self.assertEqual(set_zoom.call_count, initial_calls)
 
         win._closing = True
         win.close()

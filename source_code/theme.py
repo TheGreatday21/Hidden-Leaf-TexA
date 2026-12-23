@@ -628,6 +628,15 @@ QSplitter::handle:horizontal {{
 QSplitter::handle:vertical {{
     height: 1px;
 }}
+QSplitter#leftSplitter::handle:vertical {{
+    height: 4px;
+    background-color: {p['SIDEBAR_HEADER_BG']};
+    border-top: 1px solid {p['BORDER_LIGHT']};
+    border-bottom: 1px solid {p['BORDER_LIGHT']};
+}}
+QSplitter#leftSplitter::handle:vertical:hover {{
+    background-color: {p['FOCUS_RING']};
+}}
 QSplitter::handle:hover {{
     background-color: {p['FOCUS_RING']};
 }}
@@ -721,6 +730,50 @@ QTreeView#fileTreeView::item:hover {{
 QTreeView#fileTreeView::item:selected {{
     background-color: {p['TREE_SELECT_BG']};
     color: {p['TREE_SELECT_FG']};
+}}
+
+/* Left File Outline */
+QWidget#outlinePane {{
+    background-color: {p['SIDEBAR_BG']};
+}}
+QPushButton#outlineHeaderBtn {{
+    background-color: {p['SIDEBAR_BG']};
+    color: {p['SIDEBAR_FG']};
+    border: none;
+    padding: 0px 10px;
+    text-align: left;
+    font-size: 12px;
+    font-weight: 700;
+}}
+QPushButton#outlineHeaderBtn:hover {{
+    background-color: {p['ROW_HOVER_BG']};
+}}
+QTreeView#outlineTreeView {{
+    background-color: {p['SIDEBAR_BG']};
+    color: {p['SIDEBAR_FG']};
+    border: none;
+    outline: none;
+    show-decoration-selected: 1;
+    padding: 2px 6px 6px 10px;
+    font-size: 12px;
+}}
+QTreeView#outlineTreeView::item {{
+    height: 24px;
+    padding: 0px 6px;
+    border-radius: 4px;
+}}
+QTreeView#outlineTreeView::item:hover {{
+    background-color: {p['ROW_HOVER_BG']};
+}}
+QTreeView#outlineTreeView::item:selected {{
+    background-color: {p['TREE_SELECT_BG']};
+    color: {p['TREE_SELECT_FG']};
+}}
+QLabel#outlineEmptyLabel {{
+    background-color: {p['SIDEBAR_BG']};
+    color: {p['SIDEBAR_MUTED']};
+    padding: 8px 14px;
+    font-size: 11px;
 }}
 
 /* Center Editor */
